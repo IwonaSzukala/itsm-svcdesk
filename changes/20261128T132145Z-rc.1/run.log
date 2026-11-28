@@ -1,0 +1,29 @@
+13:21:45 candidate itsmlab.local/lab6-candidate:77e6f9d15382, stable ghcr.io/swasik/svcdesk-v2-seeded:2.0.0, strategy canary
+13:21:45 config: SLO window 28d; availability 0.99 (max burn 5); latency 0.99 under 0.2s (max burn 10); min_requests 80; interval 2s; timeout 160s; steps 10 50 % for 25 15 s
+13:21:45 Prometheus http://prometheus:9090; Caddy admin http://edge:2019
+ Container itsmlab6-0c9a453f-svcdesk-canary-1 Recreate 
+ Container itsmlab6-0c9a453f-svcdesk-canary-1 Recreated 
+ Container itsmlab6-0c9a453f-svcdesk-canary-1 Starting 
+ Container itsmlab6-0c9a453f-svcdesk-canary-1 Started 
+ Container itsmlab6-0c9a453f-svcdesk-canary-1 Waiting 
+ Container itsmlab6-0c9a453f-svcdesk-canary-1 Healthy 
+13:21:46 svcdesk-canary runs itsmlab.local/lab6-candidate:77e6f9d15382
+13:21:46 action [closed-loop] start svcdesk-canary with the candidate at weight 0
+13:21:50 action [read-only] read svcdesk_build_info from Prometheus until the candidate was scraped
+13:21:50 gate: 5xx share above 5 % with at least 5 failures, or slow share above 10 % (le=0.2) with at least 10, or arrival below 0.25 of the expected rate
+13:21:50 weights now 0 0 100
+13:21:50 action [closed-loop] set weights 0/0/100 (stable/canary/shadow) for the shadow
+13:21:52 look the shadow +1s: candidate 0 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:21:54 look the shadow +3s: candidate 0 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:21:57 look the shadow +5s: candidate 0 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:21:59 look the shadow +8s: candidate 40 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:22:01 look the shadow +10s: candidate 40 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:22:03 look the shadow +12s: candidate 40 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:22:05 look the shadow +14s: candidate 40 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:22:07 look the shadow +16s: candidate 40 searches (0 in this phase), 5xx 0 (0 %), slower than 0.2s 0 (0 %)
+13:22:07 look the shadow: last 10s the candidate received 0 searches, the stable build 401 (expected ratio 1)
+13:22:07 action [read-only] read the candidate's SLIs and arrival rate from Prometheus, 8 looks during the shadow
+13:22:07 weights now 100 0 0
+13:22:07 action [closed-loop] set weights 100/0/0 (roll back: the stable build serves every request)
+13:22:07 record: /tmp/itsmlab6-yd4q4wkq/run-1-rc.1/record/CHANGE.md
+13:22:07 outcome: rolled-back - the candidate's searches stopped arriving during the shadow: 0 in the last 10 s against 401 on the stable build (expected about 401) - it no longer answers (22 s)
