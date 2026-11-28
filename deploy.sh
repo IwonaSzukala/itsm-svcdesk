@@ -285,6 +285,31 @@ record_action() {
   fi
   ACTIONS+=("$entry}")
   log "action [$autonomy] $text"
+  if [[ $autonomy == closed-loop ]]; then
+    annotate "$text"
+  fi
+}
+
+# --- "what changed?" at a glance (Lab 4 postmortem action ITSM-44) -------------------------------------------------
+# Lab 4's incident was a flag change nobody could see on a dashboard. Every change this script makes to what users get
+# (the candidate started, every weight change, the promotion or the rollback) becomes an annotation: a timestamped
+# event in the shape of Grafana's annotation API (POST /api/annotations: time in ms, tags, text), written to
+# $RELEASE_RECORD_DIR/annotations.json, and the same events as the "What changed" timeline of CHANGE.md.
+ANNOTATIONS=()
+annotate() {
+  ANNOTATIONS+=("$(jq -cn --arg text "$1 (candidate $CANDIDATE)" --argjson ms "$(( $(now_s) * 1000 ))" --arg at "$(now_utc)" \
+    '{time: $ms, timeEnd: $ms, tags: ["release", "svcdesk", "change"], text: $text, at: $at}')")
+}
+what_changed() {
+  local a
+  echo
+  echo "## What changed (ITSM-44)"
+  echo
+  echo "Every change this run made to what users get, as annotations (also in annotations.json, ready for Grafana):"
+  echo
+  for a in "${ANNOTATIONS[@]}"; do
+    jq -r '"- \(.at) \(.text)"' <<<"$a"
+  done
 }
 
 # record_body: the prose below the front matter, read by the lecturer (R-27). Write yours: it is the same reasoning
@@ -350,7 +375,9 @@ write_record() {
     done
     echo "---"
     record_body
+    what_changed
   } >"$RELEASE_RECORD_DIR/CHANGE.md"
+  printf '%s\n' "${ANNOTATIONS[@]}" | jq -s '.' >"$RELEASE_RECORD_DIR/annotations.json"
   RECORD_WRITTEN=1
   log "record: $RELEASE_RECORD_DIR/CHANGE.md"
 }
