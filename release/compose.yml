@@ -1,0 +1,120 @@
+# ai-generated: 75% - the course's template; Claude Code added my login, my Lab 3 ladder and the Stretch 1 nginx mirror from the course recipe, I chose the shadow design and reviewed it
+# The Lab 6 release stack (RELEASE-SPEC.md R-01 to R-06), with a shadow upstream for Stretch 1 (R-29).
+#
+#   docker compose -f release/compose.yml up -d --wait      # edge (Caddy) on localhost:8080, Prometheus on :9090
+#   ./itsmlab.sh traffic 6                                  # the course's traffic through edge, a table every 5 s
+#   docker compose -f release/compose.yml down -v           # stop it; -v also drops Prometheus's data
+#
+# Other host ports: RELEASE_PORT=18080 PROMETHEUS_PORT=19090 docker compose -f release/compose.yml up -d --wait
+#
+# svcdesk 2.0.0 serves every request (weights 100 0 0: stable, canary, shadow). svcdesk-canary runs the same build at
+# weight 0 until deploy.sh replaces it with a candidate (R-14). `shadow` is nginx: it proxies every request to
+# svcdesk-stable and mirrors a copy to svcdesk-canary, throwing the copy's answer away, so weights 0 0 100 let the
+# candidate see live searches before any user reaches it.
+#
+# R-01: no bind mounts (configuration is inline, under configs:), and every published port takes its host port from
+# a variable with a default. R-03: the two svcdesk services differ in `image` only - both come from x-svcdesk.
+name: svcdesk-release
+
+x-svcdesk: &svcdesk
+  environment:
+    KB_INDEX_URL: http://kb-index:8080
+    # my Lab 3 ladder (slo.md, "Buckets"); it holds 0.2, my latency threshold (R-05)
+    SVCDESK_BUCKETS: "0.005,0.01,0.02,0.03,0.04,0.05,0.075,0.1,0.12,0.14,0.15,0.16,0.17,0.18,0.19,0.2,0.22,0.25,0.3,0.5,1,2.5,5"
+  depends_on:
+    kb-index:
+      condition: service_started
+  restart: unless-stopped
+
+services:
+  edge:
+    image: caddy:2.11.4
+    ports:
+      - "${RELEASE_PORT:-8080}:8080"
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    depends_on: [svcdesk-stable, svcdesk-canary, shadow]
+
+  svcdesk-stable:
+    <<: *svcdesk
+    image: ghcr.io/swasik/svcdesk-v2-seeded:2.0.0
+
+  svcdesk-canary:
+    <<: *svcdesk
+    image: ${CANARY_IMAGE:-ghcr.io/swasik/svcdesk-v2-seeded:2.0.0}
+
+  shadow:                                            # Stretch 1: the mirroring proxy behind edge (R-29)
+    image: nginx:1.30.5-alpine
+    configs:
+      - source: nginx
+        target: /etc/nginx/nginx.conf
+    depends_on: [svcdesk-stable, svcdesk-canary]
+
+  kb-index:                                          # Lab 3's dependency; no healthcheck: the image has no shell
+    image: ghcr.io/swasik/seeded-toxic:2026
+    environment:
+      SEEDED_TOXIC_LOGIN: IwonaSzukala
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    configs:
+      - source: prometheus
+        target: /etc/prometheus/prometheus.yml
+
+configs:
+  # Caddy's configuration at start; deploy.sh loads the same text with other weights (stable, canary, shadow) through
+  # the admin API. Keep `admin 0.0.0.0:2019`. Never every weight at 0 (R-06).
+  caddyfile:
+    content: |
+      {
+      	admin 0.0.0.0:2019
+      }
+      :8080 {
+      	reverse_proxy svcdesk-stable:8080 svcdesk-canary:8080 shadow:8080 {
+      		lb_policy weighted_round_robin 100 0 0
+      	}
+      }
+  # Two tracks, one job (R-05).
+  prometheus:
+    content: |
+      global:
+        scrape_interval: 5s
+        evaluation_interval: 5s
+      scrape_configs:
+        - job_name: svcdesk
+          static_configs:
+            - targets: ["svcdesk-stable:8080"]
+              labels: {track: stable}
+            - targets: ["svcdesk-canary:8080"]
+              labels: {track: canary}
+  # The course's nginx mirror recipe (stretch/shadow): `$$` is a literal `$` for nginx; a resolver and variables so
+  # a recreated svcdesk-canary is found again; keepalive 0 and short mirror timeouts so a slow or hanging candidate
+  # never delays a user's answer.
+  nginx:
+    content: |
+      events {}
+      http {
+        access_log off;
+        resolver 127.0.0.11 valid=5s ipv6=off;
+        server {
+          listen 8080;
+          keepalive_timeout 0;
+          location / {
+            mirror /mirror;
+            mirror_request_body off;
+            set $$stable svcdesk-stable:8080;
+            proxy_pass http://$$stable;
+          }
+          location = /mirror {
+            internal;
+            set $$canary svcdesk-canary:8080;
+            proxy_pass http://$$canary$$request_uri;
+            proxy_connect_timeout 200ms;
+            proxy_send_timeout 200ms;
+            proxy_read_timeout 300ms;
+          }
+        }
+      }
