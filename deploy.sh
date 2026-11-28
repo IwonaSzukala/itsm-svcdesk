@@ -498,7 +498,8 @@ look() {
   if ! c=$(counters "$at"); then VERDICT=nodata; REASON="Prometheus did not answer"; return 0; fi
   read -r n_abs bad_abs fast_abs st <<<"$c"
   n=$(calc "$n_abs - $B_N"); bad=$(calc "$bad_abs - $B_BAD"); slow=$(calc "$n - ($fast_abs - $B_FAST)")
-  n_p=$(calc "$n_abs - $p_n")
+  n_p=0
+  [[ -z $p_n ]] || n_p=$(calc "$n_abs - $p_n")
   p5=0; ps=0
   if check "$n > 0"; then p5=$(calc "100 * $bad / $n"); ps=$(calc "100 * $slow / $n"); fi
   log "look $phase +${elapsed}s: candidate $n searches ($n_p in this phase), 5xx $bad ($p5 %), slower than ${LATENCY_THRESHOLD_S}s $slow ($ps %)"
@@ -536,9 +537,14 @@ run_phase() {
   set_weights "$@" || rollback "Caddy refused weights $(slash "$@") for $name"
   record_action closed-loop "set weights $(slash "$@") (stable/canary/shadow) for $name"
   t0=$(now_s)
-  p_n=$(prom_query "$Q_CANARY_N" "$t0") || p_n=$B_N
+  # The phase's own count starts at the first scrape after the weights changed (up to 5 s later): a value read at t0
+  # would be the scrape before it, and would credit this phase with the searches of the one before.
+  p_n=""
   while :; do
     sleep "$INTERVAL_S"
+    if [[ -z $p_n ]] && (( $(now_s) - 1 >= t0 + 6 )); then
+      p_n=$(prom_query "$Q_CANARY_N" "$(( t0 + 6 ))") || p_n=""
+    fi
     look "$name" "$ratio" "$t0" "$p_n" "$min_s" "$min_req"
     looks=$(( looks + 1 ))
     case $VERDICT in
